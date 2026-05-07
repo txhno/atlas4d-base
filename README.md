@@ -59,6 +59,145 @@ docker compose up -d --build
 | API Health | http://localhost:8090/health |
 | API Stats | http://localhost:8090/api/stats |
 
+### Quick Start Troubleshooting
+
+If the stack does not start cleanly, check the matching symptom below before
+opening an issue.
+
+#### `psql` cannot connect to the database
+
+Typical errors:
+
+```text
+psql: error: connection to server at "localhost" (::1), port 5432 failed: Connection refused
+FATAL: password authentication failed for user "atlas4d_app"
+```
+
+Likely cause: the PostgreSQL container is still starting, the port is already in
+use, or the credentials in `.env` do not match the running container.
+
+Fix:
+
+1. Check container status with `docker compose ps postgres`.
+2. Wait until the health check is healthy, or inspect logs with
+   `docker compose logs postgres`.
+3. Confirm `.env` matches the defaults used by `docker-compose.yml`, especially
+   `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`.
+4. Connect through Docker so the container network and credentials are used:
+
+   ```bash
+   docker compose exec postgres psql -U atlas4d_app -d atlas4d
+   ```
+
+#### Migrations have not been applied
+
+Typical errors:
+
+```text
+relation "atlas4d.observations_core" does not exist
+schema "atlas4d" does not exist
+```
+
+Likely cause: PostgreSQL started without running the initialization SQL, often
+because an old Docker volume already existed before the schema files were added
+or changed.
+
+Fix:
+
+1. Confirm the schema is missing:
+
+   ```bash
+   docker compose exec postgres psql -U atlas4d_app -d atlas4d -c "\dt atlas4d.*"
+   ```
+
+2. For a fresh local demo, reset the database volume and start again:
+
+   ```bash
+   docker compose down -v
+   docker compose up -d --build
+   ```
+
+3. Reload demo data if needed:
+
+   ```bash
+   docker compose exec postgres psql -U atlas4d_app -d atlas4d \
+     -f /docker-entrypoint-initdb.d/seed/demo_burgas.sql
+   ```
+
+#### `pip install atlas4d` succeeds but imports fail
+
+Typical errors:
+
+```text
+ModuleNotFoundError: No module named 'atlas4d'
+ImportError: cannot import name 'Client' from 'atlas4d'
+```
+
+Likely cause: the package was installed into a different Python environment than
+the one running your script, or an old interpreter/session is still active.
+
+Fix:
+
+1. Check the Python executable you are using:
+
+   ```bash
+   python -c "import sys; print(sys.executable)"
+   ```
+
+2. Install into that exact interpreter:
+
+   ```bash
+   python -m pip install atlas4d
+   ```
+
+3. If you use a virtual environment, activate it before installing and running:
+
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   python -m pip install atlas4d
+   ```
+
+4. Restart your shell, notebook kernel, or application process after installing.
+
+#### `DATABASE_URL` is missing or invalid
+
+Typical errors:
+
+```text
+DATABASE_URL environment variable is not set
+invalid dsn: missing "=" after "postgresql://..."
+```
+
+Likely cause: your local environment did not load `.env`, or the connection
+string does not match the database settings used by Docker Compose.
+
+Fix:
+
+1. Copy the template if you have not already:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Confirm the value is present in your current shell:
+
+   ```bash
+   echo "$DATABASE_URL"
+   ```
+
+3. Use a local Compose-compatible URL when running tools from the host:
+
+   ```bash
+   export DATABASE_URL="postgresql://atlas4d_app:atlas4d_dev@localhost:5432/atlas4d"
+   ```
+
+4. If a command runs inside Docker Compose, prefer the service hostname:
+
+   ```bash
+   export DATABASE_URL="postgresql://atlas4d_app:atlas4d_dev@postgres:5432/atlas4d"
+   ```
+
 ![Demo Map](docs/quickstart/img/demo_burgas_map.png)
 
 
